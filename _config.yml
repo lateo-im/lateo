@@ -1,0 +1,6 @@
+title: Lateo
+description: Messaggistica che non sa chi sei. / Messaging that doesn't know who you are.
+theme: jekyll-theme-minimal
+plugins:
+  - jekyll-relative-links
+markdown: kramdown
