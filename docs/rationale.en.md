@@ -153,6 +153,29 @@ cost is paid once, the benefit is collected forever.
 (maximum available). Secret keys remain small; slow generation happens on the
 client, in advance, with a prekey pool.
 
+**Implementation backend.** For Classic McEliece we use
+[libmceliece](https://lib.mceliece.org/), rather than liboqs. This is a library choice,
+not an algorithm change: libmceliece is actively maintained by the authors of the
+canonical implementation, is dedicated to the public domain, and exposes a small,
+stable, stateless C API based on the SUPERCOP API and suitable for FFI. Version pinning
+and interoperability vectors remain mandatory: the backend neither selects nor changes
+the variant (`pc` or non-`pc`), the algorithm registry, or wire formats.
+
+This migration also responds to an Open Quantum Safe decision: liboqs 0.17 disables
+Classic McEliece by default and plans to remove it in 0.18 unless circumstances change,
+because its integrated upstream is unmaintained and because of recent cryptanalysis
+discussions. This does not amount to declaring McEliece broken. Splitting the backends
+also reduces coupling: liboqs remains available for other primitives without making
+them depend on its future McEliece support.
+
+**Why not HQC in Robust.** HQC is not a drop-in McEliece replacement. Its ciphertexts
+are on the order of kilobytes, rather than McEliece's few hundred bytes: substitution
+would materially change ratchet costs and formats. HQC also has a much shorter public
+cryptanalysis history and does not offer the same conservative profile as a construction
+studied since 1978. NIST's selection of HQC as a backup algorithm and its forthcoming
+FIPS 207 standardization motivate its supplemental role in Compliant, not replacement
+of the Robust component.
+
 **Declared limits.** Very few implementations beyond the reference one, no prior
 deployment in mainstream messaging, discontinuous upstream maintenance in
 general-purpose libraries. Mitigation: use of the canonical constant-time
@@ -278,6 +301,8 @@ parameter reduced "to save" where the cost is already amortized.
 - NIST IR 8545 (HQC selection) and NIST IR 8547 (post-quantum migration): [csrc.nist.gov](https://csrc.nist.gov/publications/nistir)
 - NIST SP 800-208 (LMS/XMSS): [csrc.nist.gov](https://csrc.nist.gov/publications/sp800)
 - Classic McEliece: [classic.mceliece.org](https://classic.mceliece.org) — ISO/IEC 18033-2:2026/AMD2 standard
+- libmceliece: [introduction](https://lib.mceliece.org/), [API](https://lib.mceliece.org/api.html), [download and changelog](https://lib.mceliece.org/download.html), [public domain](https://lib.mceliece.org/license.html)
+- Open Quantum Safe: [Classic McEliece status in liboqs](https://github.com/open-quantum-safe/liboqs/blob/main/docs/algorithms/kem/classic_mceliece.md) and [20 October 2026 TSC decision](https://github.com/open-quantum-safe/tsc/blob/main/meetings/2026-10-20/minutes.md)
 - NTRU Prime: [ntruprime.cr.yp.to](https://ntruprime.cr.yp.to)
 - RFC 7748 (X25519/X448), RFC 8439 (ChaCha20-Poly1305), RFC 9941 (sntrup761 in SSH): [rfc-editor.org](https://www.rfc-editor.org)
 - Open Quantum Safe (liboqs): [openquantumsafe.org](https://openquantumsafe.org)

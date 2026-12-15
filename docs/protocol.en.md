@@ -271,8 +271,9 @@ to a later version.
   is fatal and must be treated as such in tests.
 - **Zeroization**: secrets and private keys erased from memory after use; ratchet
   state at rest is encrypted on the device.
-- **Constant time**: all primitives from reference constant-time implementations
-  (liboqs, PQClean, canonical Classic McEliece implementation).
+- **Constant time**: all primitives from reference constant-time implementations;
+  specifically libmceliece for Classic McEliece and liboqs/PQClean for other applicable
+  primitives. The backend choice changes neither variants nor wire formats.
 - **Prekey reuse**: forbidden client-side and directory-side; removal upon download
   is a requirement, not a suggestion.
 - **No signatures on messages**: authenticity derives from ratchet MACs
@@ -310,7 +311,8 @@ With the first implementation the following will be published:
   RFC 8439 (ChaCha20-Poly1305), RFC 8949 (CBOR), RFC 9941 (sntrup761)
 - NIST FIPS 203/204/205; NIST SP 800-208; NIST IR 8545 (HQC)
 - Classic McEliece: specification and reference implementation
-  (classic.mceliece.org), ISO/IEC 18033-2:2026/AMD2
+  (classic.mceliece.org), ISO/IEC 18033-2:2026/AMD2;
+  [libmceliece](https://lib.mceliece.org/) backend
 - Signal: X3DH, PQXDH, Double Ratchet, SPQR/Triple Ratchet
 - SimpleX: queue model and contact protocol
 
