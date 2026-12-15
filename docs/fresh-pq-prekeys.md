@@ -1,6 +1,8 @@
 # Prekey post-quantistiche fresche e rotazione delle epoche — proposta di design
 
 - **Stato:** proposta per revisione pubblica; solo design; non approvata.
+  Revisionata dopo i primi finding di design review; resta in attesa di
+  approvazione esplicita.
 - **Versione protocollo di destinazione:** v2 (proposta; il protocollo v1 resta
   congelato).
 - **Base canonica:** `lateo-im/lateo` [`protocollo.md`](protocollo.md)
@@ -23,11 +25,11 @@
 | Versione protocollo | Introdurre il protocollo v2 con nuove etichette di dominio `lateo/v2/` e oggetti CBOR con byte grezzi. Oggetti, sessioni, transcript e vettori v1 restano congelati byte per byte. |
 | Prekey PQ fresche nel ratchet | Prekey sntrup/ML-KEM monouso e fresche, generate dal client destinatario, pubblicate come lotti firmati e concatenati per hash nella directory prekey, verificate a partire da una base impegnata nel bundle di handshake e consumate una sola volta a un confine di epoca. |
 | Classic McEliece | Classic McEliece resta legata a una chiave di bundle firmata di lunga durata, fissata alla sessione; in questo design non esistono prekey McEliece fresche per epoca. La variante non-`pc` 6960119 e il suo ciphertext da 194 byte restano invariati. |
-| Binding di sessione | Ogni prekey appartiene al digest di identità pairwise `pid`; ogni uso è legato a `(sid, ep, n, pk_s, pk_m, ct_s, ct_m)` tramite header, dato associato AEAD ed etichetta KDF v2. |
-| Rotazione delle epoche | Le epoche sono guidate dal mittente e attivate da EPOCH messaggi oppure dalla finestra temporale locale T_epoch. Ogni messaggio v2 porta `ep`; il primo messaggio di una nuova epoca porta il ciphertext e il riferimento della prekey fresca. L'attivazione avviene al commit autenticato; il ritiro cancella la chiave privata dopo l'uso e limita i lotti conservati. |
-| Conservazione fuori ordine | Le prekey private pubblicate e non usate e quelle referenziate da envelope di confine in attesa restano disponibili fino all'elaborazione, entro limiti espliciti di lotto e conservazione. Dopo l'autenticazione del messaggio di confine la chiave privata viene eliminata; i messaggi successivi usano la catena del ratchet. |
-| Politica di fallimento | Nessun fallback silenzioso alle chiavi statiche del bundle. Esaurimento, prekey sconosciute/scadute, rollback, replay, duplicazione e perdita falliscono in modo chiuso con errori/eventi espliciti; il recupero usa un nuovo lotto firmato, il drain dei pending o un nuovo accordo. |
-| Q1/Q2 | Riaprire Q2 in modo ristretto: aggiungere un identificatore di epoca `ep` e gli identificatori delle prekey nell'header v2 e nel binding KDF (revisione esplicita richiesta). Mantenere Q1 (contratto di ritrasmissione) rinviato: la perdita di un messaggio di confine richiede comunque un nuovo accordo. |
+| Binding di sessione | Ogni prekey appartiene al digest di identità pairwise `pid`; ogni uso è legato a `(sid, ep, n, batch_s, pk_s, pk_m, ct_s, ct_m)` tramite header, dato associato AEAD ed etichetta KDF v2. |
+| Rotazione delle epoche | Le epoche sono guidate dal mittente e attivate da EPOCH messaggi oppure dalla finestra temporale locale T_epoch. Ogni messaggio v2 porta `ep`; il primo messaggio di una nuova epoca porta il ciphertext, il numero di lotto `batch_s` e l'id della prekey fresca `pk_s`. L'attivazione avviene al commit autenticato; il ritiro cancella la chiave privata dopo l'uso e limita i lotti conservati. |
+| Conservazione fuori ordine | Le prekey private pubblicate e non usate (lotto corrente e precedente) e quelle referenziate da envelope di confine in attesa restano disponibili fino all'elaborazione, entro un limite esplicito che copre lotti pubblicati e chiavi di lotti ritirati fissate da pending (`(2 * PREKEY_BATCH_SIZE + MAX_PENDING) * secret_key_bytes` per KEM per identità). Dopo l'autenticazione del messaggio di confine la chiave privata viene eliminata; i messaggi successivi usano la catena del ratchet. |
+| Politica di fallimento | Nessun fallback silenzioso alle chiavi statiche del bundle. Esaurimento, prekey sconosciute/scadute, rollback, replay, duplicazione, esito d'invio ambiguo e perdita falliscono in modo chiuso con errori/eventi espliciti; il recupero usa un nuovo lotto firmato, il drain dei pending o un nuovo accordo. |
+| Q1/Q2 | Riaprire Q2 in modo ristretto: aggiungere un identificatore di epoca `ep`, il numero di lotto della prekey `batch_s` e gli identificatori delle prekey nell'header v2 e nel binding KDF (revisione esplicita richiesta). Mantenere Q1 (contratto di ritrasmissione) rinviato: la perdita di un messaggio di confine richiede comunque un nuovo accordo. |
 | Sessioni esistenti e rotazione bundle | La rotazione del bundle di identità riguarda solo le sessioni future e richiede un nuovo link/fingerprint. Le sessioni esistenti seguono la catena firmata delle prekey dal proprio baseline di handshake; un bundle ruotato non modifica mai una sessione esistente. |
 | Parametri | I valori POC `EPOCH = 3`, `M = 2` e i valori canonici `EPOCH = 50` (o 7 giorni), `M = 7` non vengono modificati qui. Il design è parametrico; adottare i valori canonici nel POC richiede approvazione esplicita e una decisione di versione protocollo. |
 | Compatibilità e vettori | Sono previsti nuovi manifest v2 e una voce di registry; i manifest esistenti non vengono mai modificati. v1 e v2 non si aggiornano sul posto né degradano silenziosamente. |
@@ -118,9 +120,10 @@ segreta da 13.948 byte e ciphertext da 194 byte; generare e pubblicare una
 coppia fresca per epoca per direzione per contatto dominerebbe CPU e storage
 della directory. Mantenere una chiave McEliece di lunga durata preserva il
 componente conservativo canonico e mantiene il costo del ciphertext a 194 byte.
-Il combinatore ibrido AND include comunque, a ogni confine, due contributi
-indipendenti freschi o effimeri: il ratchet DH sulla curva del protocollo e la
-prekey reticolare fresca.
+A ogni confine di epoca la prekey reticolare fresca contribuisce un segreto
+fresco. Quando quel confine porta anche un passo DH schedulato del ratchet,
+anche il contributo DH sulla curva è fresco/effimero; il DH non è garantito a
+ogni confine.
 
 **Conseguenza dichiarata onestamente.** Il contributo McEliece non fornisce
 forward secrecy contro la compromissione della chiave segreta McEliece di lunga
@@ -183,12 +186,12 @@ wire). Non devono essere riaperte silenziosamente.
 
 **Decisione proposta C1 — Q2 entra in modo ristretto.** Ogni messaggio v2 porta
 un identificatore di epoca `ep`. I messaggi di confine di epoca portano inoltre
-gli identificatori di prekey `pk_s` (e `pk_m` quando si applica la schedulazione
-McEliece). `ep` e gli identificatori sono nell'header autenticato, nel dato
-associato AEAD e nell'input KDF `pq-ratchet` v2. Questa è una riapertura
-ristretta di Q2, sottoposta a revisione esplicita. Non aggiunge un
-identificatore generico di catena, un campo previous-counter o un suggerimento
-di ritrasmissione.
+il numero di lotto e l'identificatore della prekey reticolare scelta (`batch_s`,
+`pk_s`), e `pk_m` quando si applica la schedulazione McEliece. `ep`, `batch_s`,
+`pk_s` e `pk_m` sono nell'header autenticato, nel dato associato AEAD e
+nell'input KDF `pq-ratchet` v2. Questa è una riapertura ristretta di Q2,
+sottoposta a revisione esplicita. Non aggiunge un identificatore generico di
+catena, un campo previous-counter o un suggerimento di ritrasmissione.
 
 Perché è necessario:
 
@@ -200,13 +203,19 @@ Perché è necessario:
 - il monouso delle prekey, il binding tra sessioni, la conservazione fuori
   ordine e il rifiuto di duplicati/replay richiedono un riferimento autenticato
   a epoca e prekey;
+- gli identificatori di prekey sono unici solo dentro un lotto, quindi lookup,
+  conservazione e binding richiedono sia il numero di lotto sia l'id;
 - senza `ep`, un messaggio fuori ordine dietro un confine mancante non può essere
   classificato senza inferenze ambigue da contatori e tempi.
 
-Se i revisori rifiutano questa riapertura, il fallback è un design che elimina
-l'attivazione temporale dell'epoca e deriva l'epoca solo dal contatore del
-messaggio, con una storia di binding e conservazione corrispondentemente più
-debole. Quell'alternativa va decisa esplicitamente, non introdotta in silenzio.
+Se i revisori rifiutano solo `ep`, il fallback elimina l'attivazione temporale
+dell'epoca e deriva l'epoca solo dal contatore del messaggio, con una storia di
+binding e conservazione corrispondentemente più debole; i campi di riferimento
+della prekey (`batch_s`, `pk_s`, `pk_m`) restano comunque necessari per lookup e
+binding deterministici. Se vengono rifiutate tutte le aggiunte al wire, il
+design di prekey fresche non può procedere sul wire v1 e richiede un redesign
+separato. Quell'alternativa va decisa esplicitamente, non introdotta in
+silenzio.
 
 **Decisione proposta C2 — Q1 resta rinviato.** Questo design non definisce alcun
 contratto di ritrasmissione dei messaggi. Se un envelope che porta un confine di
@@ -255,12 +264,19 @@ messaggi o 7 giorni, il primo dei due, e `M = 7`. Il documento canonico
 etichetta questi come valori iniziali da validare in beta.
 
 **Decisione proposta E1.** Il design è parametrico in `EPOCH`, `T_epoch` e `M`
-(oltre ai limiti del §8). Questa proposta non cambia i valori numerici del POC
+(oltre ai limiti del §7). Questa proposta non cambia i valori numerici del POC
 né promuove silenziosamente valori diversi. Sia il profilo canonico sia il
 profilo di test del POC devono essere nominati e registrati nei manifest e nei
-metadati del protocollo. Adottare i valori canonici nel POC richiede
-approvazione esplicita e la decisione di versione protocollo corrispondente.
-Nessun test o vettore può sostituire silenziosamente un profilo con un altro.
+metadati del protocollo. Nomi proposti: `ROBUST-CANONICAL-V2`
+(`EPOCH = 50`, `T_epoch = 7 giorni`, `M = 7`) e `ROBUST-POC-TEST-V2`
+(`EPOCH = 3`, `M = 2`, nessun trigger temporale fidato finché non viene
+approvata una decisione sull'orologio); nomi e criteri di dichiarazione restano
+soggetti ad approvazione esplicita nel §10.5. I domini dei parametri sono
+interi fissati dal profilo: `EPOCH >= 1`, `M >= 1`, `T_epoch >= 1` secondo; i
+contatori non vanno mai in wrap (§7.1). Adottare i valori canonici nel POC
+richiede approvazione esplicita e la decisione di versione protocollo
+corrispondente. Nessun test o vettore può sostituire silenziosamente un profilo
+con un altro.
 
 ## 4. Oggetti proposti per il protocollo v2
 
@@ -285,7 +301,9 @@ Nessun test o vettore può sostituire silenziosamente un profilo con un altro.
 | `pid` | `H256("lateo/v2/pairwise-id" || CBOR({v, profile, alg, identity}))`, dove `identity` contiene le chiavi pubbliche di identità pairwise (`dh`, `ed`, `slh`). È un digest di identità per contatto, non un'identità globale. |
 | `sid` | `H256("lateo/v2/session-id" || root)[:16]`. |
 | `mkid` | `H256("lateo/v2/mceliece-key-id" || mceliece_pk)[:16]`. |
-| `pk_s`, `pk_m` | Identificatori di prekey da 16 byte portati negli header dei messaggi di confine: `pk_s` per la prekey reticolare del ratchet, `pk_m` per la chiave McEliece di lunga durata fissata. |
+| `pk_s` | Identificatore da 16 byte della prekey reticolare selezionata, unico nel suo lotto. |
+| `batch_s` | Numero di lotto uint64 della prekey reticolare selezionata; con `pk_s` forma il riferimento inequivocabile `(batch_s, pk_s)`. |
+| `pk_m` | Identificatore di chiave McEliece da 16 byte, uguale a `mkid`, portato quando il refresh McEliece è schedulato. |
 
 ### 4.2 Lotti di prekey del ratchet
 
@@ -304,11 +322,11 @@ successivi continuano la catena.
   pid:      bytes(32),
   kem:      text,              // e.g. "sntrup761", "ML-KEM-1024"
   purpose:  "ratchet",
-  batch:    uint,              // 0, 1, 2, ... strettamente consecutivi per (pid, kem)
+  batch:    uint,              // 0..2^64-1, strettamente consecutivi per (pid, kem), senza wrap
   prev_root: bytes(32),        // 32 byte nulli per il lotto 0; altrimenti root del lotto precedente
-  issued_at: uint,             // secondi Unix locali al publisher, metadati firmati
-  not_after: uint | absent,    // deadline di policy opzionale, metadati firmati
-  count:    uint,              // 1..PREKEY_BATCH_SIZE
+  issued_at: uint,             // secondi Unix locali al publisher, metadati di policy firmati
+  not_after: uint | absent,    // deadline di policy opzionale, firmata; >= issued_at se presente
+  count:    uint,              // uguale a PREKEY_BATCH_SIZE di profilo e al numero di voci/foglie uniche; 1 <= count <= PREKEY_BATCH_MAX
   root:     bytes(32)          // radice Merkle delle voci del lotto
 }
 ```
@@ -334,9 +352,11 @@ payload. La firma accompagna l'header; non è una firma di messaggio.
 ```
 
 Le voci sono ordinate per `id` prima di costruire l'albero; identificatori
-duplicati, lunghezze di chiave pubblica errate, `pid`/`profile`/`alg`/`kem`/
-`batch` incoerenti e chiavi sconosciute vengono rifiutati. L'hashing Merkle usa
-etichette versionate e specifiche per lo scopo:
+duplicati, un `count` diverso dal numero di voci, lunghezze di chiave pubblica
+errate, `pid`/`profile`/`alg`/`kem`/`batch` incoerenti e chiavi sconosciute
+vengono rifiutati. Gli identificatori sono unici solo dentro un lotto; la coppia
+`(batch, id)` è il riferimento inequivocabile. L'hashing Merkle usa etichette
+versionate e specifiche per lo scopo:
 
 ```text
 leaf(entry) = H256("lateo/v2/prekey-leaf/" || CBOR(entry))
@@ -358,8 +378,30 @@ identità del peer dall'handshake autenticato (`pid`, `profile`, `alg`) verifica
    punto di partenza;
 4. il percorso Merkle della voce contro la `root` firmata e ogni campo della
    voce;
-5. identificatori e timestamp rispetto alla policy; i metadati firmati non sono
-   un'autorità per disponibilità o freschezza oltre la catena.
+5. identificatori, `count` e timestamp secondo la policy temporale seguente; i
+   metadati firmati non sono un'autorità per disponibilità o freschezza oltre
+   la catena.
+
+**Policy temporale.** La catena firmata (`batch`, `prev_root`, baseline) è il
+meccanismo autorevole di freschezza. `issued_at` e l'eventuale `not_after` sono
+metadati di policy firmati, non autorità di autenticità o freschezza. Un lotto
+con `not_after` presente DEVE soddisfare `not_after >= issued_at`; altrimenti è
+strutturalmente non valido. Il publisher imposta i timestamp con il proprio
+orologio locale. Un mittente che valuta la policy temporale locale PUÒ rifiutare
+di selezionare un lotto con `not_after` nel passato (`PrekeyExpiredError`) o con
+`issued_at` oltre `CLOCK_SKEW_TOLERANCE` nel futuro (`PrekeyNotYetValidError`);
+DOVREBBE mantenere un timestamp high-water locale per peer e, se l'orologio
+torna indietro, fallire in modo chiuso per la selezione basata sul tempo
+(`ClockRegressionError` / `TimePolicyError`) senza mutare lo stato di sicurezza
+della sessione. Un destinatario NON DEVE rifiutare un messaggio altrimenti
+valido e autenticato solo per il proprio orologio rispetto a `issued_at` o
+`not_after`, e NON DEVE cancellare una chiave privata necessaria a un messaggio
+pending o fuori ordine a causa di un timestamp. Scadenza del lotto e
+conservazione delle chiavi sono separate: la scadenza riguarda la nuova
+selezione secondo la policy locale, mentre conservazione/cancellazione dipendono
+da avanzamento dei lotti, riferimenti pending e limiti rigidi del §5.5 e §7.3.
+La policy temporale è opzionale; quando un deployment non ha un orologio fidato,
+governano solo l'ordine della catena e i riferimenti pending.
 
 La directory è trasporto non fidato. Risponde a richieste HTTP amministrative
 usando l'indirizzamento esistente basato sul canale (nessun nuovo
@@ -369,7 +411,7 @@ richiesto dalla regola canonica di anti-riuso delle prekey; il protocollo
 tratta quella rimozione come comportamento di trasporto best-effort e non vi
 dipende mai: il destinatario applica il monouso e il mittente non riusa mai un
 identificatore. Chiunque possa raggiungere la directory può comunque scaricare o
-esaurire voci: è un problema di disponibilità trattato nel §7.
+esaurire voci: è un problema di disponibilità trattato nel §6 e §7.
 
 **Impegno del baseline.** Il bundle v2 firmato contiene, per ogni KEM reticolare
 usato dal profilo, un baseline `{batch, root}` per la catena di prekey del
@@ -381,27 +423,29 @@ rifiuta il rollback.
 
 ### 4.3 Bundle, link e transcript v2
 
-Il bundle v2 mantiene i componenti canonici: chiavi di identità pairwise,
-signed prekey per curva e KEM del profilo, prekey monouso per l'accordo
-iniziale, profilo/registro algoritmi, inbox e firma composita. Aggiunge la mappa
-`pq_prekey_baseline` per ogni KEM reticolare e il binding esplicito
-`mkid`/materiale di chiave per la chiave McEliece di lunga durata. I nomi esatti
-dei campi saranno finalizzati nella revisione normativa del protocollo; la
-semantica richiesta è:
+Il bundle v2 è diviso in un header firmato immutabile e voci rotanti
+autenticate separatamente. L'header firmato (`bundle_header_v2`, chiamato anche
+`signed_bundle_header_v2` nelle formule) mantiene i componenti statici canonici:
+chiavi di identità pairwise, signed prekey per curva e KEM del profilo, radice
+delle prekey monouso per l'accordo iniziale, profilo/registro algoritmi, inbox,
+firma composita, mappa `pq_prekey_baseline` per ogni KEM reticolare e binding
+esplicito `mkid`/chiave per la chiave McEliece di lunga durata. Le voci
+scaricabili delle prekey monouso e delle prekey del ratchet sono oggetti separati
+autenticati contro le proprie radici firmate tramite percorsi Merkle; non sono
+campi dell'header firmato. I nomi esatti dei campi saranno finalizzati nella
+revisione normativa del protocollo; la semantica richiesta è:
 
 - `link_v2` porta `v = 2`, `profile`, `relay`, `channel` e `fp`, dove
-  `fp = H256(CBOR(signed_bundle_header_v2))`.
-- `fp` impegna l'header firmato del bundle, inclusi `opk_root` e
-  `pq_prekey_baseline`; non calcola l'hash dell'elenco correntemente
-  scaricabile delle prekey monouso o delle voci di prekey. Quelle voci sono
-  autenticate contro le proprie radici firmate tramite percorsi Merkle. Questo
-  risolve esplicitamente l'ambiguità tra "fingerprint del bundle completo" e
-  voci di prekey soggette a rotazione.
+  `fp = H256(CBOR(bundle_header_v2))`.
+- `fp` impegna l'header firmato immutabile del bundle, inclusi `opk_root` e
+  `pq_prekey_baseline`; non calcola l'hash delle voci scaricabili di prekey.
 - `transcript_v2` è
-  `H256("lateo/v2/transcript" || CBOR(link_v2) || CBOR(bundle_v2) || ek_A_pub || ct_s || ct_m)`.
+  `H256("lateo/v2/transcript" || CBOR(link_v2) || CBOR(bundle_header_v2) || ek_A_pub || ct_s || ct_m)`.
   Le etichette KDF di root, init, ready, chain, DH-ratchet e PQ-ratchet usano
   il prefisso `lateo/v2/` e la stessa disciplina di separazione di dominio di
   v1.
+- Consumare o rimuovere voci di prekey monouso o del ratchet non cambia mai
+  `bundle_header_v2` o `transcript_v2`; i test devono fissare questa stabilità.
 - L'handshake usa ancora le signed prekey del bundle e le prekey monouso per
   l'accordo iniziale. Le prekey fresche del ratchet prendono il controllo al
   primo confine di epoca dopo che la sessione è diventata attiva. La `spk` del
@@ -411,8 +455,9 @@ semantica richiesta è:
 ### 4.4 Header dei messaggi e schedulazione delle epoche
 
 Un header di messaggio v2 ha le chiavi obbligatorie `v`, `kind`, `sid`, `n`,
-`ep`. Le chiavi opzionali sono `dh`, `ct_s`, `pk_s`, `ct_m`, `pk_m`. L'insieme
-delle chiavi è esatto; chiavi sconosciute vengono rifiutate. Regole di presenza:
+`ep`. Le chiavi opzionali sono `dh`, `ct_s`, `pk_s`, `batch_s`, `ct_m`, `pk_m`.
+L'insieme delle chiavi è esatto; chiavi sconosciute vengono rifiutate. Regole di
+presenza:
 
 | Campo | Presenza |
 | --- | --- |
@@ -424,8 +469,9 @@ delle chiavi è esatto; chiavi sconosciute vengono rifiutate. Regole di presenza
 | `dh` | opzionale, presente esattamente a un passo DH del ratchet come in v1 |
 | `ct_s` | bytes(lunghezza ciphertext sntrup/ML-KEM), presente su un messaggio di confine che apre un'epoca |
 | `pk_s` | bytes(16), presente se e solo se `ct_s` è presente; id della prekey reticolare scelta |
+| `batch_s` | uint64, presente se e solo se `ct_s` è presente; numero del lotto che contiene `pk_s` |
 | `ct_m` | bytes(lunghezza ciphertext Classic McEliece; 194 per ROBUST non-`pc` 6960119), presente sulla schedulazione McEliece |
-| `pk_m` | bytes(16), presente se e solo se `ct_m` è presente; id della chiave McEliece fissata |
+| `pk_m` | bytes(16), presente se e solo se `ct_m` è presente; uguale al `mkid` fissato |
 
 **Confini di epoca.** Il mittente mantiene uno stato di epoca:
 
@@ -437,17 +483,23 @@ delle chiavi è esatto; chiavi sconosciute vengono rifiutate. Regole di presenza
   2. il suo orologio locale riporta che dall'apertura dell'epoca corrente sono
      trascorsi almeno `T_epoch`.
 - Il primo messaggio di ogni nuova epoca `ep >= 1` DEVE portare un riferimento e
-  un ciphertext di prekey reticolare fresca (`pk_s`, `ct_s`). Se
+  un ciphertext di prekey reticolare fresca (`batch_s`, `pk_s`, `ct_s`). Se
   `ep % M == 0`, porta anche il riferimento e il ciphertext McEliece (`pk_m`,
   `ct_m`).
-- I messaggi che non sono di confine non portano `ct_s`, `pk_s`, `ct_m` o
-  `pk_m`.
+- I messaggi che non sono di confine non portano `ct_s`, `pk_s`, `batch_s`,
+  `ct_m` o `pk_m`.
 - Il mittente NON DEVE superare `EPOCH` messaggi in un'epoca. Un'epoca attivata
   dal tempo può essere più corta; un'epoca attivata dal conteggio dei messaggi
   termina prima di superare il conteggio.
 - Tutti i messaggi di un'epoca portano lo stesso `ep`. `ep` aumenta esattamente
   di uno a ogni confine; non diminuisce mai e non salta un'epoca. Un messaggio
   senza prekey di confine non può aprire una nuova epoca.
+- `n`, `ep` e `batch` sono contatori unsigned a 64 bit e NON DEVONO andare in
+  wrap. Se l'invio o la pubblicazione supererebbe `n = 2^64-1` o richiederebbe
+  di incrementare `ep = 2^64-1` (o una catena supererebbe `batch = 2^64-1`), il
+  mittente si ferma e richiede un nuovo accordo/identità
+  (`CounterExhaustedError` / `EpochExhaustedError` proposti); il destinatario
+  rifiuta valori in wrap, nulli o diminuiti.
 
 **Cambio di schedulazione proposto.** Questa schedulazione v2 è diversa da
 quella del POC v1, dove il refresh PQ è attaccato al messaggio il cui contatore
@@ -461,10 +513,16 @@ differenza di schedulazione e la decisione sui parametri.
 per inferire un confine di epoca. Segue l'`ep` autenticato negli header,
 verifica che `ep` sia monotono e consecutivo e controlla le regole di presenza.
 Sono ammesse alla classificazione diretta o pending solo l'epoca corrente
-`recv_ep` e l'epoca successiva `recv_ep + 1`; un salto di epoca maggiore di uno
-viene rifiutato o desincronizza secondo la policy esistente di salto eccessivo.
-Un messaggio dell'epoca successiva dietro un confine mancante è classificato
-come pending secondo le regole esistenti di pending limitato; un messaggio di
+`recv_ep` e l'epoca successiva `recv_ep + 1`. Un messaggio strutturalmente
+valido con `ep > recv_ep + 1` viene rifiutato senza mutamento di stato come
+`EpochGapError` (proposta di sottoclasse di `ProtocolError`); non è un nuovo
+trigger di desincronizzazione. La policy esistente di salto eccessivo del
+contatore pre-autenticazione D1/`MAX_SKIP` resta invariata e eredita il proprio
+marcatore documentato di riconsiderazione beta D1/Q5; il rifiuto per salto di
+epoca è strutturale e pre-autenticazione, quindi un header forgiato può causare
+solo questo rifiuto senza mutamento di stato, non una transizione terminale. Un
+messaggio dell'epoca successiva dietro un confine mancante è classificato come
+pending secondo le regole esistenti di pending limitato; un messaggio di
 un'epoca la cui chiave privata o stato di catena è stato ritirato viene
 rifiutato esplicitamente. I trigger temporali sono comportamento del mittente;
 l'accettazione del destinatario si basa sulla struttura autenticata, mai sul
@@ -479,27 +537,29 @@ chain' = HKDF-SHA-512(
     ikm  = chain || ss_s || ss_m,
     salt = transcript_v2,
     info = "lateo/v2/pq-ratchet" || sid || n_be64 || ep_be64
-           || pk_s || pk_m || ct_s || ct_m,
+           || batch_s_be64 || pk_s || pk_m || ct_s || ct_m,
     L    = 32
 )
 ```
 
-Le componenti assenti (`ss_m`/`pk_m`/`ct_m` quando la schedulazione McEliece non
-si applica) sono stringhe vuote; tutte le componenti presenti hanno dimensioni
-fissate dal registro. L'header è il dato associato AEAD come in v1, ora su CBOR
-deterministico con campi a byte grezzi. Le etichette message-key e chain-key
-usano `lateo/v2/`.
+Le componenti assenti (`batch_s`/`pk_s`/`ct_s` quando non si applica un refresh
+reticolare; `ss_m`/`pk_m`/`ct_m` quando la schedulazione McEliece non si
+applica) sono stringhe vuote; tutte le componenti presenti hanno dimensioni
+fissate dal registro (`batch_s` è big-endian a 8 byte). L'header è il dato
+associato AEAD come in v1, ora su CBOR deterministico con campi a byte grezzi.
+Le etichette message-key e chain-key usano `lateo/v2/`.
 
 Conseguenze del binding:
 
-- cambiare `sid`, `n`, `ep`, `pk_s`, `pk_m`, uno dei ciphertext o la prekey
-  scelta cambia l'input KDF o il dato associato e invalida l'AEAD;
+- cambiare `sid`, `n`, `ep`, `batch_s`, `pk_s`, `pk_m`, uno dei ciphertext o la
+  prekey scelta cambia l'input KDF o il dato associato e invalida l'AEAD;
 - un lotto di prekey è firmato per un solo `pid` pairwise; usare una chiave di
   un altro peer, profilo, algoritmo o scopo fallisce la verifica;
-- un id di prekey viene registrato con `(sid, ep)` al primo uso autenticato; un
-  secondo uso in un'altra sessione o epoca viene rifiutato come riuso di
-  prekey, e la cancellazione monouso della chiave privata garantisce che l'id
-  non possa essere usato di nuovo;
+- un id di prekey è unico solo dentro un lotto: la coppia `(batch_s, pk_s)`
+  viene registrata con `(sid, ep)` al primo uso autenticato; un secondo uso in
+  un'altra sessione o epoca viene rifiutato come riuso di prekey, e la
+  cancellazione monouso della chiave privata garantisce che la coppia non possa
+  essere usata di nuovo;
 - riprodurre un vecchio lotto firmato sotto il baseline o sotto il lotto
   verificato più alto viene rifiutato dal controllo della catena, non solo dalla
   policy.
@@ -514,11 +574,15 @@ Conseguenze del binding:
   il lotto iniziale di prekey del ratchet per ogni KEM reticolare del profilo.
   Il lotto 0 ha `prev_root = 32 byte nulli`; il suo `(batch, root)` è impegnato
   nel baseline del bundle.
-- Un lotto contiene almeno `PREKEY_BATCH_SIZE` voci (default proposto 100, in
-  linea con la dimensione iniziale canonica del lotto di prekey) per ogni KEM
-  reticolare. Generatori, ID e casualità usano l'RNG sicuro di produzione; gli
-  hook deterministici sono solo per i test al confine del client, come nel POC
-  esistente.
+- Un lotto contiene esattamente `PREKEY_BATCH_SIZE` voci per ogni KEM
+  reticolare. `PREKEY_BATCH_SIZE` è un valore esatto del profilo: default di
+  produzione 100, in linea con la dimensione iniziale canonica del lotto di
+  prekey; un profilo di test POC può dichiarare nel proprio manifest/profilo un
+  valore esatto più piccolo. Il limite di sanità del protocollo è
+  `1 <= count <= PREKEY_BATCH_MAX` (proposto 1000), e `count` DEVE essere uguale
+  sia al valore del profilo sia al numero di voci/foglie uniche. Generatori, ID
+  e casualità usano l'RNG sicuro di produzione; gli hook deterministici sono
+  solo per i test al confine del client, come nel POC esistente.
 - Il client rifornisce proattivamente quando le voci non usate scendono sotto il
   20% e comunque almeno ogni 30 giorni, e immediatamente quando un lotto è
   esaurito o un evento di recupero lo richiede. La generazione è fuori dal
@@ -537,8 +601,9 @@ Conseguenze del binding:
 - Un mittente conosce le chiavi di identità del peer dal transcript di
   handshake autenticato, non dalla directory. Verifica la firma composita
   sull'header del lotto con quelle chiavi e controlla `pid`, profilo,
-  algoritmo, KEM, scopo, lunghezze di chiave, insieme esatto dei campi e percorsi
-  Merkle.
+  algoritmo, KEM, scopo, lunghezze di chiave, insieme esatto dei campi, `count`
+  rispetto al profilo e al conteggio delle foglie uniche, `not_after >= issued_at`
+  se presente, percorsi Merkle e policy temporale del §4.2.
 - La directory rimuove una voce scaricata come richiesto dalla regola canonica
   di anti-riuso delle prekey, ma il protocollo non si affida mai a quella
   rimozione per riservatezza o semantica monouso. Una directory malevola può
@@ -557,10 +622,13 @@ Conseguenze del binding:
   modo chiuso e riprova; non torna a una vecchia chiave del bundle.
 - A un confine di epoca, il mittente richiede la voce non usata successiva
   (voce più percorso Merkle) dal lotto verificato più alto per il KEM
-  reticolare e ne verifica il percorso prima dell'uso. Marca l'identificatore
-  come consumato nello stato a livello di client per quel `(pid, kem)`, così
-  nessuna sessione lo riusa; un elenco della directory o il suo comportamento di
-  rimozione non è mai autorevole per il monouso.
+  reticolare e ne verifica il percorso prima dell'uso. Il riferimento scelto è
+  la coppia `(batch, id)`, portata sul wire come `(batch_s, pk_s)`. Marca quella
+  coppia come consumata nello stato a livello di client per quel `(pid, kem)`,
+  così nessuna sessione la riusa; un elenco della directory o il suo
+  comportamento di rimozione non è mai autorevole per il monouso. La policy
+  temporale locale può rifiutare un lotto candidato prima della selezione (§4.2)
+  senza alterare la testa della catena.
 - Lo stato delle prekey lato mittente è limitato ai lotti verificati attivi e
   ai riepiloghi dei lotti consumati/chiusi; non cresce con la durata della
   sessione. Se lo stato del mittente va perso, il client fallisce in modo chiuso
@@ -573,32 +641,45 @@ Conseguenze del binding:
 
 1. A un confine, seleziona una voce di prekey fresca verificata e incapsula
    verso di essa.
-2. Costruisce l'header di confine con `ep`, `pk_s`, `ct_s` (e `pk_m`/`ct_m` se
-   schedulato).
-3. Marca l'identificatore di prekey come consumato/prenotato nello stato del
+2. Costruisce l'header di confine con `ep`, `batch_s`, `pk_s`, `ct_s` (e
+   `pk_m`/`ct_m` se schedulato).
+3. Marca il riferimento `(batch, id)` come consumato/prenotato nello stato del
    client prima della trasmissione in rete. Non torna mai nel pool delle voci
    non usate.
 4. Esegue il commit del nuovo stato di epoca al completamento positivo
    dell'invio. Se l'esito dell'invio è ambiguo (per esempio un errore di
-   trasporto dopo un possibile post sul relay), il mittente non deve
-   ritrasmettere lo stesso confine con la stessa prekey o lo stesso contatore;
-   la sessione entra in uno stato incerto esplicito che richiede risoluzione
-   applicativa o un nuovo accordo. Non viene introdotto alcun contratto
+   trasporto dopo un possibile post sul relay), il mittente NON DEVE
+   ritrasmettere lo stesso confine con la stessa prekey o lo stesso contatore.
+   La sessione entra nello stato esplicito non terminale `SEND_UNCERTAIN`
+   (flag `send_uncertain`) con la transizione d'uscita in staging conservata
+   (catena, contatore, epoca e riferimento di prekey consumato) ma non
+   committata. In quello stato `send()` solleva `SendUncertainError` (proposta
+   di sottoclasse di `ProtocolError`); `receive_blob()`/`poll()` restano
+   consentiti senza mutare lo stato d'uscita; `abandon()` resta disponibile e
+   idempotente. La risoluzione richiede evidenza applicativa esplicita:
+   `resolve_send_confirmed()` committa la transizione in staging quando il relay
+   ha accettato il post, e `resolve_send_not_sent()` la scarta mantenendo
+   `(batch, id)` bruciato e tornando allo stato pre-invio, così il prossimo
+   invio seleziona una nuova prekey. Senza tale evidenza l'unica risoluzione è
+   l'abbandono e un nuovo accordo. Non viene introdotto alcun contratto
    automatico di ritrasmissione (Q1 resta rinviato).
 
 **Destinatario.**
 
 1. Valida strutturalmente l'header e classifica l'epoca rispetto allo stato
-   della sessione. Cerca la prekey privata per `(peer pid, kem, batch, id)`
-   senza consumarla.
+   della sessione. Lo store di prekey del destinatario appartiene alla propria
+   identità pairwise; cerca la prekey privata indicizzata da
+   `(kem, batch_s, pk_s)` dell'header autenticato, senza consumarla. Non indicizza
+   mai per il `pid` del peer.
 2. Decapsula e deriva in staging, esattamente come richiede la regola esistente
    di autenticazione prima del commit.
 3. Solo dopo il successo dell'AEAD del messaggio, esegue il commit
-   dell'avanzamento di epoca, lega l'id della prekey a `(sid, ep)`, lo marca
-   consumato, cancella il riferimento alla chiave privata e esegue il drain
-   esistente. In caso di qualsiasi fallimento, la chiave privata resta
-   conservata e tutto lo stato della sessione resta invariato (a parte le
-   esistenti admission di pending limitate e i relativi eventi, ove applicabili).
+   dell'avanzamento di epoca, lega `(sid, ep)` a `(batch_s, pk_s)` (e `pk_m` se
+   presente), marca il riferimento consumato, cancella il riferimento alla
+   chiave privata e esegue il drain esistente. In caso di qualsiasi fallimento,
+   la chiave privata resta conservata e tutto lo stato della sessione resta
+   invariato (a parte le esistenti admission di pending limitate e i relativi
+   eventi, ove applicabili).
 
 **Attivazione.** L'attivazione del mittente avviene quando trasmette il confine
 che apre l'epoca; l'attivazione del destinatario avviene solo al commit
@@ -608,31 +689,49 @@ avanzare l'epoca.
 
 ### 5.5 Ritiro e conservazione delle chiavi private
 
-- **Prekey pubblicate non usate:** conservate finché il loro lotto è quello
-  corrente o immediatamente precedente per quel `(pid, kem)`, e finché un
-  envelope pending le referenzia. Per default sono conservati al massimo due
-  lotti pubblicati per KEM reticolare (`PREKEY_RETENTION_BATCHES = 2`),
-  mantenendo corrente e precedente per uso in volo/fuori ordine.
-- **Prekey consumate:** dopo che il messaggio di confine è autenticato ed è stato
-  eseguito il commit, la chiave privata viene cancellata immediatamente. I
+Lo store privato di prekey del destinatario usa una sola macchina a stati di
+conservazione per `(own pid, kem)`. Le chiavi sono indicizzate da
+`(kem, batch, id)`; il `pid` del peer non fa parte dell'indice dello store. Un
+riferimento di prekey `(batch, id)` viene conservato secondo esattamente uno di
+questi stati:
+
+- **Pubblicate (lotto corrente e precedente):** sono conservati al massimo due
+  lotti pubblicati per `(own pid, kem)` (`PREKEY_RETENTION_BATCHES = 2`). Tutte
+  le chiavi private non usate del lotto corrente e di quello immediatamente
+  precedente restano disponibili.
+- **Chiavi di lotti ritirati fissate da pending:** quando un nuovo lotto
+  sostituisce il precedente, il lotto pubblicato più vecchio va in ritiro
+  immediato. Le sue chiavi private non usate vengono cancellate tranne quelle
+  referenziate da un envelope pending (incluso un messaggio di confine pending);
+  quelle chiavi restano fissate finché ogni envelope pending che le referenzia
+  viene elaborato, scartato (overflow, fallimento di drain, scadenza, rifiuto
+  strutturale o abbandono) o la sessione termina. Al massimo `MAX_PENDING` chiavi
+  di lotti ritirati possono essere fissate insieme, perché ogni envelope pending
+  referenzia al più una coppia `(batch, id)`. Lo scarto di una voce pending
+  rilascia immediatamente il riferimento e cancella la chiave ritirata se nessun
+  altro pending la referenzia.
+- **Consumate:** dopo che il messaggio di confine è autenticato ed è stato
+  eseguito il commit, la sua chiave privata viene cancellata immediatamente. I
   messaggi successivi della stessa epoca non ne hanno bisogno: il loro stato di
   catena incorpora già il segreto decapsulato. Se il messaggio di confine è
-  pending perché manca un input DH/PQ precedente, la sua chiave privata resta
-  conservata con l'envelope pending finché il confine viene elaborato o si
-  raggiunge il limite di conservazione di pending/epoca.
-- **Finestra di conservazione:** le voci non usate di un lotto superato sono
-  conservate per una finestra di grazia configurabile (default proposto `7
-  giorni`, in linea con la finestra temporale canonica dell'epoca) o finché
-  nessun envelope pending può referenziarle, entro il limite esplicito, prendendo
-  la condizione più tardiva. Senza un orologio fidato, l'avanzamento di
-  epoca/lotto e i riferimenti pending fanno fede; il tempo è metadato di policy
-  locale e non deve far cancellare a un destinatario una chiave mentre un
-  envelope pending legittimo la referenzia ancora.
-- **Limite rigido e scadenza:** la conservazione è limitata a due lotti
-  pubblicati per KEM più le chiavi referenziate da envelope pending, con lo
-  store pending ancora limitato dai suoi limiti esistenti. Dopo il ritiro di un
-  lotto o di una chiave, un messaggio tardivo che li referenzia viene rifiutato
-  con `ExpiredPrekeyError` / `UnknownPrekeyError`; il destinatario non torna
+  pending perché manca un input DH/PQ precedente, la sua chiave privata è
+  fissata da pending finché il confine viene elaborato o la voce pending viene
+  scartata come sopra.
+- **Policy temporale locale opzionale (`PREKEY_GRACE`):** entro il limite di
+  due lotti pubblicati, una policy locale può limitare per quanto tempo restano
+  conservate le voci non usate del lotto precedente (default proposto `7
+  giorni` dopo la sostituzione, in linea con la finestra temporale canonica
+  dell'epoca). Non può mantenere un terzo lotto pubblicato né una chiave
+  ritirata senza riferimento pending, e NON DEVE cancellare una chiave mentre un
+  envelope pending la referenzia ancora. Senza un orologio fidato, o con policy
+  disabilitata, il lotto precedente resta disponibile finché l'avanzamento dei
+  lotti lo sostituisce. Avanzamento dei lotti e riferimenti pending fanno fede;
+  il tempo è metadato opzionale di policy locale.
+- **Limite rigido e scadenza:** lo store privato totale per `(own pid, kem)` è
+  limitato a `2 * PREKEY_BATCH_SIZE + MAX_PENDING` chiavi (pubblicate più quelle
+  fissate da pending). Dopo il ritiro di un lotto o di una chiave non più fissata
+  da pending, un messaggio tardivo che li referenzia viene rifiutato con
+  `ExpiredPrekeyError` / `UnknownPrekeyError`; il destinatario non torna
   silenziosamente a una chiave statica del bundle. La sessione può continuare a
   drenare altri messaggi; se non riesce ad avanzare, termina tramite il percorso
   esplicito esistente di desincronizzazione/abbandono e un nuovo accordo.
@@ -661,27 +760,31 @@ Il POC v1 usa `spk.sntrup` e `mceliece` del bundle per tutti i refresh. In v2:
 | --- | --- |
 | Directory non disponibile o nessun lotto più recente | Il mittente continua a usare un lotto verificato non usato se disponibile; altrimenti si ferma prima del prossimo confine di epoca. Nessun fallback alle vecchie chiavi del bundle. I tentativi sono limitati/backoff; l'utente può abbandonare. |
 | La directory serve un lotto vecchio | Rifiutato dal controllo baseline/catena monotona (`PrekeyRollbackError`); il mittente mantiene la testa verificata. |
-| Firma del lotto, `pid`, profilo, alg, KEM, scopo, percorso, lunghezza o insieme di campi non validi | Rifiuto prima dell'uso (`PrekeyAuthenticationError` / `ProfileError` / `ProtocolError`); nessuna modifica allo stato della sessione. |
-| Id di voce duplicato, lotto in conflitto o percorso Merkle malformato | Rifiuto; il contenuto della directory non muta mai lo stato della sessione. |
-| Id di prekey riusato in un'altra sessione/epoca | Rifiuto dopo il primo uso autenticato (chiave privata cancellata/binding monouso; `PrekeyReuseError` o `UnknownPrekeyError`); nessun avanzamento di catena. |
+| Firma del lotto, `pid`, profilo, alg, KEM, scopo, percorso, lunghezza, `count`, `not_after >= issued_at` o insieme di campi non validi | Rifiuto prima dell'uso (`PrekeyAuthenticationError` / `ProfileError` / `ProtocolError`); nessuna modifica allo stato della sessione. |
+| Id di voce duplicato nel lotto, `count` incoerente, lotto in conflitto o percorso Merkle malformato | Rifiuto; il contenuto della directory non muta mai lo stato della sessione. |
+| Stesso id di prekey in due lotti diversi | Consentito come riferimenti distinti `(batch, id)`; il `batch_s` autenticato seleziona la chiave privata. `batch_s` mancante/incoerente, lookup sul lotto sbagliato o chiave pending ambigua vengono rifiutati; lookup e pending sono indicizzati da `(kem, batch_s, pk_s)`. |
+| Riferimento di prekey riusato in un'altra sessione/epoca | Rifiuto dopo il primo uso autenticato (chiave privata cancellata/binding monouso; `PrekeyReuseError` o `UnknownPrekeyError`); nessun avanzamento di catena. |
+| Salto di epoca maggiore di uno (`ep > recv_ep + 1`) | Rifiuto strutturale senza mutamento di stato (`EpochGapError`, proposta di sottoclasse di `ProtocolError`); non è un trigger di desincronizzazione. La policy D1/`MAX_SKIP` esistente resta invariata ed eredita il marcatore beta D1/Q5. |
 | Replay o duplicato di un messaggio con stesso contatore/digest | Restano autorevoli i rifiuti esistenti di replay/contatore/skipped-key monouso; un tentativo forgiato fallito non distrugge lo stato KEM. |
-| Messaggio di confine forgiato con id di prekey plausibile | La decapsulazione/staging può spendere lavoro limitato, ma il fallimento AEAD scarta lo staging e non consuma la chiave privata né fa avanzare l'epoca. |
+| Messaggio di confine forgiato con riferimento di prekey plausibile | La decapsulazione/staging può spendere lavoro limitato, ma il fallimento AEAD scarta lo staging e non consuma la chiave privata né fa avanzare l'epoca. |
 | Perdita del messaggio di confine con ciphertext di prekey | I messaggi successivi di quell'epoca restano pending finché il confine arriva; se perso definitivamente, i limiti di pending/D1/conservazione portano a uno stato terminale esplicito o all'abbandono e a un nuovo accordo (Q1 rinviato; nessun contratto di ritrasmissione). |
 | Esaurimento del lotto verificato del mittente | Il mittente si ferma prima di aprire una nuova epoca (`PrekeyExhaustedError`), può terminare i messaggi già nell'epoca corrente e riprova la scoperta. Il destinatario ripubblica/rifornisce un nuovo lotto firmato. Nessun fallback a chiave statica. |
 | Un attaccante esaurisce le voci della directory | Solo disponibilità/DoS; il destinatario ripubblica; nessuna rottura di riservatezza o autenticità. L'anti-spam resta una questione canonica aperta. |
 | Il destinatario perde lo stato delle prekey o si riavvia senza storage | La prekey sconosciuta/scaduta rifiuta il confine; nessun fallback; serve un nuovo accordo. La persistenza di produzione è un requisito di deployment, fuori dall'ambito POC. |
 | Il messaggio di confine arriva fuori ordine prima di contatori precedenti | La classificazione pending esistente lo conserva solo se strutturalmente valido; la chiave privata resta conservata; il drain autenticato attiva l'epoca al proprio turno. |
 | Messaggio tardivo di un'epoca/chiave ritirata | Rifiuto esplicito (`ExpiredPrekeyError` / `UnknownPrekeyError`); nessun re-keying silenzioso. |
-| Disallineamento di orologio o trigger temporale | Il destinatario segue l'`ep` autenticato, non il proprio orologio. L'orologio locale del mittente controlla solo quando aprire una nuova epoca; un mittente con orologio sfasato può aprire prima, ma non saltare `ep` o riusare una prekey. |
-| Esito dell'invio ambiguo | Il mittente non riusa mai prekey/contatore di confine; gestione esplicita di sessione incerta o nuovo accordo (nessun contratto di ritrasmissione). |
+| Terzo lotto o chiave ritirata con riferimenti pending | Sono mantenuti solo lotto corrente + precedente; le chiavi di lotti ritirati sopravvivono solo se fissate da pending, entro `MAX_PENDING`, e vengono rilasciate subito quando le voci pending vengono scartate. Il limite locale opzionale non trattiene un terzo lotto pubblicato. |
+| Policy temporale: `not_after`/`issued_at` scaduti o futuri, skew, regressione dell'orologio | La policy locale del mittente può rifiutare la selezione con `PrekeyExpiredError` / `PrekeyNotYetValidError` / `ClockRegressionError`; il destinatario non rifiuta messaggi validi e autenticati né cancella chiavi necessarie a pending per il proprio orologio; l'ordine della catena governa la freschezza. |
+| Esito dell'invio ambiguo | La sessione entra nello stato esplicito non terminale `SEND_UNCERTAIN`; `send()` solleva `SendUncertainError`; la transizione in staging non viene committata; `receive_blob()`/`poll()` e `abandon()` restano disponibili; l'applicazione risolve con `resolve_send_confirmed()`/`resolve_send_not_sent()` oppure abbandona; il riferimento di prekey non viene mai riusato (nessun contratto di ritrasmissione). |
 | Recupero dopo uno stallo | Il destinatario pubblica un lotto successivo valido; il mittente lo verifica dalla propria testa e riprende al prossimo confine di epoca nella stessa sessione; se stato o conservazione sono persi, serve un nuovo accordo. |
 
 Famiglie di errori proposte (nomi esatti da finalizzare nell'issue di
 implementazione): `PrekeyError(ProtocolError)` con varianti di autenticazione,
-rollback, riuso, sconosciuta, scaduta ed esaurimento, più errori di
-`EpochError` / rifiuto di versione. Le semantiche esistenti di replay,
-autenticazione, overflow pending e desincronizzazione restano invariate dove si
-applicano ancora.
+rollback, riuso, sconosciuta, scaduta, non-ancora-valida ed esaurimento;
+`EpochError` con `EpochGapError`/`EpochExhaustedError`; `CounterExhaustedError`;
+`SendUncertainError`; `ClockRegressionError`/`TimePolicyError`; errori di
+rifiuto di versione. Le semantiche esistenti di replay, autenticazione, overflow
+pending e desincronizzazione restano invariate dove si applicano ancora.
 
 ## 7. Limiti di risorse e costi KEM
 
@@ -689,15 +792,26 @@ applicano ancora.
 
 | Parametro | Valore proposto / regola | Nota |
 | --- | --- | --- |
-| `EPOCH` | Parametrico; bozza canonica 50 messaggi vs POC 3 | Non cambiato qui; approvazione esplicita richiesta per cambiare il POC. |
-| `T_epoch` | Parametrico; bozza canonica 7 giorni; il POC non ha orologio fidato | Trigger locale del mittente; orologio iniettabile solo nei test. |
-| `M` | Parametrico; bozza canonica 7 vs POC 2 | Cadenza del refresh McEliece. |
-| `PREKEY_BATCH_SIZE` | Minimo 100 per KEM reticolare per lotto nel profilo di produzione | Il profilo di test POC può usarne meno solo se dichiarato nel manifest/profilo. |
+| `EPOCH` | Intero fissato dal profilo `>= 1`; bozza canonica 50 messaggi vs POC 3 | Non cambiato qui; approvazione esplicita richiesta per cambiare il POC. |
+| `T_epoch` | Secondi interi fissati dal profilo `>= 1`; bozza canonica 7 giorni; il POC non ha orologio fidato | Trigger locale del mittente; orologio iniettabile solo nei test. |
+| `M` | Intero fissato dal profilo `>= 1`; bozza canonica 7 vs POC 2 | Cadenza del refresh McEliece. |
+| `PREKEY_BATCH_SIZE` | **Esatto** per profilo: default di produzione 100; il profilo di test POC dichiara il proprio valore esatto più piccolo | `count` DEVE essere uguale a questo valore di profilo e al conteggio delle foglie uniche. |
+| `PREKEY_BATCH_MAX` | 1000 voci (limite di sanità del protocollo) | `1 <= count <= PREKEY_BATCH_MAX`; la dimensione esatta resta fissata dal profilo. |
 | `PREKEY_REPLENISH_BELOW` | 20% non usato | Soglia canonica §6. |
 | `PREKEY_BATCH_MAX_AGE` | 30 giorni | Cadenza di rotazione canonica §6. |
-| `PREKEY_RETENTION_BATCHES` | 2 (corrente + precedente) per `(pid, kem)` | Limita la conservazione delle chiavi private. |
-| `PREKEY_GRACE` | 7 giorni dopo la sostituzione (policy; i riferimenti pending hanno precedenza) | Hook di test per scadenza deterministica. |
+| `PREKEY_RETENTION_BATCHES` | 2 lotti pubblicati (corrente + precedente) per `(own pid, kem)`; più al massimo `MAX_PENDING` chiavi di lotti ritirati fissate da pending | Limite unificato in §5.5 e §7.3. |
+| `PREKEY_GRACE` | Limite locale opzionale, 7 giorni dopo la sostituzione, solo per il lotto pubblicato precedente; entro il limite di due lotti, mai un terzo lotto, mai cancellazione di chiavi necessarie a pending | Hook di test per scadenza deterministica. |
+| `CLOCK_SKEW_TOLERANCE` | Default proposto 300 secondi, policy locale | Usato solo per la selezione temporale del mittente (§4.2); mai per l'accettazione dei messaggi del destinatario. |
 | `MAX_SKIP`, `MAX_PENDING`, `MAX_REPLAY`, `MAX_EVENTS` | Invariati: 1000 per generazione/due generazioni, 64, 128, 256 | Limiti esistenti della macchina a stati. |
+
+**Domini di contatori e parametri.** `EPOCH`, `M` e `T_epoch` sono interi
+positivi fissati dal profilo; valori zero, negativi, non interi o non previsti
+dal profilo sono errori di configurazione e vengono rifiutati nei test. I
+contatori `n`, `ep` e `batch` sono unsigned a 64 bit e non vanno mai in wrap:
+quando un invio supererebbe `n = 2^64-1`, richiederebbe di incrementare
+`ep = 2^64-1` o una catena supererebbe `batch = 2^64-1`, il mittente si ferma e
+richiede un nuovo accordo/identità; il destinatario rifiuta valori in wrap,
+nulli o diminuiti. Resta in vigore la validazione esistente di `n`.
 
 ### 7.2 Dimensioni per il profilo ROBUST
 
@@ -712,30 +826,38 @@ profili usano le dimensioni fissate dal registro e seguono le stesse formule.
 ### 7.3 Contabilità di memoria
 
 - **Store privato di prekey del destinatario:** al massimo due lotti pubblicati
-  per `(pid, kem)`, più le chiavi referenziate da pending che sono un
-  sottoinsieme delle chiavi pubblicate, con limite:
-  `2 * PREKEY_BATCH_SIZE * secret_key_bytes + metadata`.
-  Per sntrup761 con 100 voci è circa
-  `2 * 100 * 1.763 = 352.600` byte (circa 344 KiB) di materiale di chiave
-  privata per KEM reticolare per identità pairwise, escluso l'overhead fisso
-  degli oggetti Python. ML-KEM-1024 usa la dimensione di chiave segreta fissata
-  dal registro; McEliece `pc` non fa parte dei lotti. Gli envelope pending
-  restano limitati separatamente; nessuno store di prekey cresce con il volume
-  di traffico della sessione.
+  (corrente + precedente) più al massimo `MAX_PENDING` chiavi di lotti ritirati
+  fissate da pending per `(own pid, kem)`, con limite:
+  `(2 * PREKEY_BATCH_SIZE + MAX_PENDING) * secret_key_bytes + metadata`.
+  Per sntrup761 con `PREKEY_BATCH_SIZE = 100`, `MAX_PENDING = 64`:
+  `(2 * 100 + 64) * 1.763 = 465.432` byte (circa 454,5 KiB) di materiale di
+  chiave privata per KEM reticolare per identità pairwise, escluso l'overhead
+  fisso degli oggetti Python. Di questi, `2 * 100 * 1.763 = 352.600` byte
+  coprono i due lotti pubblicati e fino a `64 * 1.763 = 112.832` byte coprono i
+  lotti ritirati fissati da pending. ML-KEM-1024 usa la dimensione di chiave
+  segreta fissata dal registro; McEliece `pc` non fa parte dei lotti. Gli
+  envelope pending restano limitati separatamente; nessuno store di prekey
+  cresce con il volume di traffico della sessione. Poiché le identità sono
+  pairwise, la memoria totale del client è lineare rispetto ai contatti attivi:
+  ogni identità pairwise attiva richiede il proprio store limitato; non esiste
+  un pool globale condiviso. Il materiale pubblico dei lotti aggiunge circa
+  `100 * 1.158 = 115.800` byte di chiavi pubbliche sntrup761 più
+  identificatori/percorsi per lotto conservato per contatto.
 - **Stato del mittente:** al massimo la finestra di catena verificata più i
-  riepiloghi di consumo del lotto corrente/precedente; nessun insieme illimitato
-  di tutti gli id storici di prekey. I lotti chiusi sono riepilogati e non
-  possono essere selezionati di nuovo.
+  riepiloghi di consumo del lotto corrente/precedente indicizzati da
+  `(batch, id)`; nessun insieme illimitato di tutti gli id storici di prekey. I
+  lotti chiusi sono riepilogati e non possono essere selezionati di nuovo.
 - **Metadati di sessione:** `send_ep`, `recv_ep`, timestamp/conteggi, binding
-  epoca-prekey e stato dei timer sono a dimensione fissa per sessione; lo stato
-  esistente di epoca/catena resta limitato dalle regole esistenti di
-  skipped-key/pending.
-- **Envelope pending:** i campi header v2 a byte grezzi aggiungono al massimo 40
-  byte di materiale logico (`ep` 8 byte, `pk_s` 16, `pk_m` 16) più un piccolo
-  overhead CBOR. I limiti esistenti di 72 KiB per voce e 4,5 MiB per store pieno
-  dovrebbero restare validi; il test di implementazione deve ricalcolare e
-  fissare la contabilità esatta con i campi v2. Non viene introdotto nessun
-  nuovo campo a dimensione variabile controllato dall'attaccante.
+  epoca-prekey, stato di risoluzione `send_uncertain` e stato dei timer sono a
+  dimensione fissa per sessione; lo stato esistente di epoca/catena resta
+  limitato dalle regole esistenti di skipped-key/pending.
+- **Envelope pending:** i campi header v2 a byte grezzi aggiungono al massimo 48
+  byte di materiale logico (`ep` 8 byte, `batch_s` 8, `pk_s` 16, `pk_m` 16) più
+  un piccolo overhead CBOR. I limiti esistenti di 72 KiB per voce e 4,5 MiB per
+  store pieno dovrebbero restare validi; il test di implementazione deve
+  ricalcolare e fissare la contabilità esatta con i campi v2. Non viene
+  introdotto nessun nuovo campo a dimensione variabile controllato
+  dall'attaccante.
 - **Store replay/eventi/skipped-key:** limiti invariati dal design della macchina
   a stati del ratchet.
 
@@ -788,9 +910,11 @@ ricerca e la conservazione della chiave privata non aggiungono operazioni KEM.
 
 ### 8.2 Transcript e wire format
 
-- Il transcript v2 ha una propria etichetta di dominio, include `link_v2`,
-  `bundle_v2` (con `pq_prekey_baseline` e `mkid`), chiave effimera e ciphertext
-  come specificato nel §4.3. La formula del transcript v1 è intatta.
+- Il transcript v2 ha una propria etichetta di dominio e usa l'oggetto
+  immutabile `bundle_header_v2` (con `pq_prekey_baseline` e `mkid`); include
+  `link_v2`, `bundle_header_v2`, chiave effimera e ciphertext come specificato
+  nel §4.3. Le voci rotanti di prekey sono oggetti separati e non alterano mai
+  il transcript. La formula del transcript v1 è intatta.
 - Gli header v2 usano byte string CBOR grezze e insiemi esatti di chiavi; le
   convenzioni esadecimali degli header v1 non vengono riusate. I nuovi campi
   sono autenticati come AAD e misti nella KDF PQ v2 (§4.5). Nessun campo v1
@@ -804,14 +928,16 @@ ricerca e la conservazione della chiave privata non aggiungono operazioni KEM.
 - Nessun manifest esistente viene modificato, inclusi `handshake-v1.json`,
   `ratchet-v1.json`, `ratchet-v2.json` e tutti i manifest fondazionali. I
   manifest archiviati mantengono i controlli di integrità SHA-256 del registry.
-- I nuovi vettori v2 sono previsti come manifest separati, provvisoriamente:
-  `pq-prekey-batch-v1.json` (catena di lotti/Merkle/firma),
-  `handshake-v2.json` (transcript v2 e binding del baseline) e
-  `ratchet-v3.json` (epoche v2, prekey fresche, conservazione, casi di
-  fallimento). Nomi finali e versione dello schema del manifest sono per la
-  revisione della PR di implementazione, ma ogni manifest deve dichiarare
-  versione protocollo, profilo, profilo di parametri e avviso di
-  provenienza/materiale segreto.
+- I nuovi vettori v2 sono previsti come manifest separati, provvisoriamente
+  `prekey-batch-v1.json` (catena di lotti/Merkle/firma), `handshake-v2.json`
+  (transcript v2 e binding del baseline) e `ratchet-v3.json` (epoche v2, prekey
+  fresche, conservazione, casi di fallimento). I nomi dei file sono revisioni
+  del manifest per componente, non versioni del protocollo: ogni manifest DEVE
+  dichiarare esplicitamente `protocol_version: 2`, la `version` dello schema del
+  manifest, profilo, profilo di parametri nominato e avviso di
+  provenienza/materiale segreto. Nomi finali/schema sono per la revisione della
+  PR di implementazione; registry e README devono documentare la mappatura
+  delle versioni di ogni manifest.
 - L'equazione di inventario del registry viene aggiornata solo nella PR di
   implementazione; i manifest attivi esistenti restano intatti fino a una
   disposizione revisionata esplicitamente (mantenere come consumer di
@@ -827,12 +953,17 @@ ricerca e la conservazione della chiave privata non aggiungono operazioni KEM.
 
 | Fase | Repository | Lavoro | Gate |
 | --- | --- | --- | --- |
-| 0. Design review | `lateo-im/lateo` issue #3 | Questa proposta bilingue; revisione esplicita delle decisioni del §10 | Approvazione esplicita utente/revisori; nessuna implementazione |
+| 0. Design review | `lateo-im/lateo` issue #3 | Questa proposta bilingue, incluse le chiarificazioni di review; revisione esplicita delle decisioni del §10 | Approvazione esplicita utente/revisori; nessuna implementazione |
 | 1. Aggiornamento specifica canonica | `lateo-im/lateo` | Dopo l'approvazione: aggiornare `protocollo.md` / `protocol.en.md`, rationale e piano dei vettori per il protocollo v2; risolvere la formulazione sulle dimensioni McEliece e sui profili di parametri | Design approvato; issue atomica collegata |
 | 2. Piano di allineamento POC | `lateo-im/lateo-poc` issue #35 | Mappare oggetti/stato v2 sui moduli POC, coesistenza v1/v2, piano nuovi manifest, matrice test, decisioni parametri e variante | PR documentale; CI clean-checkout sulla PR docs; nessun codice |
 | 3. Implementazione POC | `lateo-im/lateo-poc` issue #36 | Implementare percorsi v2, pubblicazione/scoperta prekey, stato epoca, conservazione/fallimenti, hook deterministici, nuovi manifest, test aggiornati | Approvazione esplicita di design e parametri; PR atomiche; CI clean-checkout; nessuna modifica a v1/vettori |
 | 4. Migrazione default/contatti | Entrambi | Decidere quando nuove identità/sessioni usano v2 di default; le sessioni v1 terminano con v1; emettere nuovi link v2 | Approvazione separata; nessuna migrazione silenziosa |
 | 5. Release / pubblicazione vettori | Entrambi | Nuovi manifest e note di rilascio solo dopo implementazione e CI; i manifest archiviati restano congelati | Autorizzazione release separata; nessuna milestone/tag ora |
+
+La matrice dei test dettagliata è mantenuta nel piano di allineamento POC
+(`lateo-im/lateo-poc` `docs/fresh-pq-prekeys-alignment.md`, issue #35) per
+rinvio ed è parte del materiale di accettazione di questo design; deve essere
+aggiornata con le chiarificazioni di review di questa proposta.
 
 Punti di contatto POC previsti per la futura issue di implementazione (non
 modificati ora): `client.py` (stato epoca di sessione, lookup prekey,
@@ -848,42 +979,62 @@ Il design è completo come proposta, ma l'implementazione non deve iniziare
 finché ciascuna decisione seguente non è approvata o modificata esplicitamente:
 
 1. **Protocollo v2 e separazione di dominio.** Approvare `v = 2`, etichette
-   `lateo/v2/`, oggetti CBOR v2 a byte grezzi e compatibilità v1 congelata.
-2. **Riapertura ristretta di Q2.** Approvare `ep` su ogni messaggio v2 e gli
-   identificatori di prekey (`pk_s`, `pk_m`) in header, AAD e KDF. Confermare
-   che Q1 resta rinviato senza contratto di ritrasmissione. Se Q2 viene
-   rifiutato, approvare esplicitamente il fallback (epoca derivata dal contatore
-   dei messaggi, nessun trigger temporale).
+   `lateo/v2/`, oggetti CBOR v2 a byte grezzi e compatibilità v1 congelata. Se
+   rifiutato, il design di prekey fresche richiederebbe una strategia di
+   versionamento diversa o un redesign compatibile v1; non raccomandato.
+2. **Riapertura ristretta di Q2.** Approvare `ep` su ogni messaggio v2 e, dove
+   presenti, i campi di riferimento della prekey `batch_s`, `pk_s`, `pk_m` in
+   header, AAD e KDF.
+   Confermare che Q1 resta rinviato senza contratto di ritrasmissione. Se viene
+   rifiutato solo `ep`, approvare il fallback (epoca derivata dal contatore dei
+   messaggi, nessun trigger temporale) mantenendo i campi di riferimento della
+   prekey; se vengono rifiutate tutte le aggiunte al wire, le prekey fresche non
+   possono procedere sul wire v1 e serve un redesign separato.
 3. **Policy McEliece.** Confermare chiave McEliece di bundle firmata di lunga
    durata fissata tramite `mkid`, nessuna prekey McEliece per epoca e la
    limitazione onesta di forward secrecy. Approvare o rifiutare la richiesta di
-   un design separato alternativo.
+   un design separato alternativo. Se rifiutata, serve un design canonico
+   separato e un'analisi dei costi prima di implementare prekey McEliece fresche.
 4. **Variante/dimensione McEliece.** Confermare il mantenimento di non-`pc`
    6960119 con ciphertext da 194 byte e la correzione della formulazione
    canonica 226–240 byte per distinguere le varianti `pc`. Nessun cambio
-   implicito di variante.
+   implicito di variante. Se rifiutata, un cambio di variante/profilo richiede
+   nuova voce di registro, nuova versione protocollo e nuovi vettori.
 5. **Profili di parametri.** Confermare che questo design non cambia né
    `EPOCH = 3`, `M = 2` del POC né 50 messaggi/7 giorni, `M = 7` canonici senza
-   approvazione esplicita e decisione di versione protocollo. Approvare come sono
-   nominati il profilo di test POC e il profilo di produzione canonico nei
-   manifest.
+   approvazione esplicita e decisione di versione protocollo. Approvare i nomi
+   proposti `ROBUST-CANONICAL-V2` e `ROBUST-POC-TEST-V2`, i loro valori esatti e
+   la regola di dichiarazione nei manifest (`protocol_version`, `version` dello
+   schema, profilo di parametri nominato con valori esatti; valori stabili
+   dentro una generazione di manifest). Se rifiutata, profili nominati e
+   metadati di vettori/manifest vanno riprogettati prima dell'implementazione.
 6. **Semantica di rotazione del bundle.** Confermare che le sessioni esistenti
    non seguono mai un bundle di identità ruotato, che "latest key" significa la
    catena verificata di prekey del ratchet dal baseline della sessione e che le
    nuove sessioni richiedono un nuovo link/fingerprint fino a un separato design
-   approvato di catena di bundle firmati.
+   approvato di catena di bundle firmati. Se rifiutata, binding
+   sessione/bundle e versionamento del transcript richiedono un nuovo design.
 7. **Modello directory e catena.** Confermare lotti firmati e concatenati per
-   hash, impegno del baseline nel bundle/transcript, directory come trasporto
-   non fidato, rimozione delle entry best-effort e i default proposti per
-   lotto/conservazione (dimensione lotto 100, rifornimento al 20%, età 30 giorni,
-   due lotti conservati, grazia 7 giorni).
+   hash, impegno del baseline nell'header firmato immutabile del bundle e nel
+   transcript, directory come trasporto non fidato, rimozione delle entry
+   best-effort, policy temporale (catena autorevole; tempo solo policy locale) e
+   default proposti: `PREKEY_BATCH_SIZE` esatto 100 in produzione (limite 1000;
+   profilo di test POC dichiarato), rifornimento al 20%, età 30 giorni, due lotti
+   pubblicati più al massimo `MAX_PENDING` chiavi di lotti ritirati fissate da
+   pending, limite locale opzionale di 7 giorni solo per il lotto precedente
+   entro il limite di due lotti. Se rifiutato, ciclo di vita della directory e
+   limiti di risorse richiedono un nuovo design.
 8. **Politica di fallimento.** Confermare comportamento fail-closed senza
    fallback alle chiavi statiche del bundle, stallo del mittente
-   all'esaurimento, errori espliciti unknown/expired/reuse/rollback e nuovo
-   accordo quando il recupero è impossibile.
+   all'esaurimento, risoluzione esplicita di `SEND_UNCERTAIN`, errori espliciti
+   unknown/expired/not-yet-valid/reuse/rollback/epoch-gap e nuovo accordo quando
+   il recupero è impossibile. Se rifiutata, semantica di perdita/fallimento e
+   gestione dello stato terminale vanno riprogettate.
 9. **Nomi esatti di campi e oggetti v2.** Approvare la semantica del §4 e
-   incaricare la revisione normativa di finalizzare nomi/codifica esatti,
-   incluso se `pk_m` è portato in ogni header di refresh McEliece.
+   incaricare la revisione normativa di finalizzare nomi/codifica esatti e
+   criteri di accettazione byte-level. `pk_m` è chiuso in questa proposta: è
+   sempre presente se e solo se `ct_m` è presente ed è uguale a `mkid`; non è più
+   una questione aperta.
 10. **Confini di ambito.** Confermare che Q1, storage/zeroizzazione di
     produzione, hardening del relay, anti-spam, rotazione automatica del bundle
     e qualsiasi schema di prekey McEliece fresche restano workstream di
@@ -902,10 +1053,13 @@ finché ciascuna decisione seguente non è approvata o modificata esplicitamente
 - **Disponibilità e metadati della directory:** una directory non fidata può
   negare, esaurire od osservare fetch basati sul canale; anti-spam e privacy
   dell'accesso alla directory restano questioni canoniche aperte.
-- **Trigger temporali:** i timer canonici di 7/30 giorni richiedono un orologio
-  client fidato; il POC non ha ancora una storia di orologio di
-  produzione/persistenza. Gli hook di orologio deterministici sono solo per i
-  test.
+- **Trigger temporali e policy temporale:** i timer canonici di 7/30 giorni
+  richiedono un orologio client fidato; il POC non ha ancora una storia di
+  orologio di produzione/persistenza. I timestamp sono metadati di policy
+  firmati, l'ordine della catena è autorevole e il destinatario non accetta né
+  rifiuta un messaggio valido in base al proprio orologio. Gli hook di orologio
+  deterministici sono solo per i test; la policy di skew/regressione richiede
+  una decisione di produzione separata.
 - **Persistenza e zeroizzazione POC:** la conservazione e la cancellazione
   delle chiavi private di prekey sono in memoria e best-effort; storage
   persistente cifrato e zeroizzazione forte appartengono al workstream
@@ -927,6 +1081,8 @@ finché ciascuna decisione seguente non è approvata o modificata esplicitamente
   ricezione limitato): `lateo-im/lateo-poc` `docs/ratchet-state-machine.md`
 - Documenti di base POC: `lateo-im/lateo-poc` `AGENTS.md`, `ROADMAP.md`,
   `README.md`
+- Piano di allineamento POC e matrice dei test dettagliata:
+  `lateo-im/lateo-poc` `docs/fresh-pq-prekeys-alignment.md`
 - Specifica Classic McEliece e libmceliece:
   <https://classic.mceliece.org/> e <https://lib.mceliece.org/>
 - RFC 2119, RFC 5869, RFC 7748, RFC 8439, RFC 8949, RFC 9941
