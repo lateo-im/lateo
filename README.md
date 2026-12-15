@@ -28,6 +28,7 @@ chiunque può provare, testare e segnalare problemi.
 | Threat Model | [docs/threat-model.md](docs/threat-model.md) | [docs/threat-model.en.md](docs/threat-model.en.md) |
 | Rationale crittografico / Cryptographic Rationale | [docs/rationale-crittografico.md](docs/rationale-crittografico.md) | [docs/rationale.en.md](docs/rationale.en.md) |
 | Protocollo (bozza) / Protocol (draft) | [docs/protocollo.md](docs/protocollo.md) | [docs/protocol.en.md](docs/protocol.en.md) |
+| Prekey PQ fresche e rotazione (proposta aperta) / Fresh PQ prekeys and rotation (open proposal) | [docs/fresh-pq-prekeys.md](docs/fresh-pq-prekeys.md) | [docs/fresh-pq-prekeys.en.md](docs/fresh-pq-prekeys.en.md) |
 
 Ogni documento ha una **Parte I** divulgativa per utenti non tecnici e una **Parte II**
 con i particolarismi tecnici.
