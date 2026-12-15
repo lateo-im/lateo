@@ -267,7 +267,8 @@ successori post-quantistici) sono rinviati a una versione successiva.
 - **Zeroizzazione**: segreti e chiavi private cancellati dalla memoria dopo l'uso;
   lo stato del ratchet a riposo è cifrato sul dispositivo.
 - **Tempo costante**: tutte le primitive da implementazioni di riferimento a tempo
-  costante (liboqs, PQClean, implementazione canonica Classic McEliece).
+  costante; in particolare libmceliece per Classic McEliece e liboqs/PQClean per le
+  altre primitive applicabili. La scelta del backend non modifica varianti o wire format.
 - **Riuso prekey**: vietato lato client e lato directory; la rimozione allo scarico
   è un requisito, non un suggerimento.
 - **Nessuna firma sui messaggi**: l'autenticità deriva dai MAC del ratchet
@@ -305,7 +306,7 @@ Con la prima implementazione saranno pubblicati:
   RFC 8439 (ChaCha20-Poly1305), RFC 8949 (CBOR), RFC 9941 (sntrup761)
 - NIST FIPS 203/204/205; NIST SP 800-208; NIST IR 8545 (HQC)
 - Classic McEliece: specifica e implementazione di riferimento (classic.mceliece.org),
-  ISO/IEC 18033-2:2026/AMD2
+  ISO/IEC 18033-2:2026/AMD2; backend [libmceliece](https://lib.mceliece.org/)
 - Signal: X3DH, PQXDH, Double Ratchet, SPQR/Triple Ratchet
 - SimpleX: modello a code e protocollo di contatto
 

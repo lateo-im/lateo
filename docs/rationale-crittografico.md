@@ -152,6 +152,29 @@ si riscuote per sempre.
 (massimo disponibile). Le chiavi segrete restano piccole; la generazione lenta avviene
 sul client, in anticipo, con un pool di prekey.
 
+**Backend di implementazione.** Per Classic McEliece usiamo
+[libmceliece](https://lib.mceliece.org/), non più liboqs. La scelta riguarda la libreria,
+non l'algoritmo: libmceliece è mantenuta attivamente dagli autori dell'implementazione
+canonica, è dedicata al pubblico dominio e offre una piccola API C stateless, stabile e
+basata sull'API SUPERCOP, adatta anche a essere richiamata via FFI. Il pin di versione e
+i vettori di interoperabilità restano obbligatori: il backend non seleziona né modifica
+la variante (`pc` o non-`pc`), il registro degli algoritmi o i formati wire.
+
+La migrazione risponde anche a una decisione di Open Quantum Safe: liboqs 0.17 disabilita
+Classic McEliece per default e ne prevede la rimozione in 0.18, salvo cambiamenti, perché
+l'upstream integrato non è più mantenuto e per le recenti discussioni crittanalitiche.
+Questo non equivale a dichiarare McEliece compromesso. Il percorso a due backend separati
+riduce inoltre la superficie accoppiata: liboqs resta utilizzabile per le altre primitive,
+senza dipendere dalla sua disponibilità futura di McEliece.
+
+**Perché non HQC nel profilo Robust.** HQC non è un sostituto drop-in di McEliece. I suoi
+ciphertext sono dell'ordine dei kilobyte, non delle poche centinaia di byte di McEliece:
+sostituirlo cambierebbe sensibilmente costi e formati del ratchet. Inoltre HQC ha una
+storia di crittoanalisi pubblica molto più breve e non offre lo stesso profilo
+conservativo di una costruzione studiata dal 1978. La selezione NIST come algoritmo di
+riserva e la futura standardizzazione FIPS 207 ne motivano il ruolo supplementare nel
+profilo Compliant, non la sostituzione del componente Robust.
+
 **Limiti dichiarati.** Pochissime implementazioni oltre a quella di riferimento, nessun
 impiego precedente nella messaggistica di massa, manutenzione upstream discontinua nelle
 librerie generaliste. Mitigazione: uso dell'implementazione canonica a tempo costante,
@@ -274,6 +297,8 @@ parametro ridotto «per risparmiare» laddove il costo è già ammortizzato.
 - NIST IR 8545 (selezione di HQC) e NIST IR 8547 (migrazione post-quantistica): [csrc.nist.gov](https://csrc.nist.gov/publications/nistir)
 - NIST SP 800-208 (LMS/XMSS): [csrc.nist.gov](https://csrc.nist.gov/publications/sp800)
 - Classic McEliece: [classic.mceliece.org](https://classic.mceliece.org) — standard ISO/IEC 18033-2:2026/AMD2
+- libmceliece: [introduzione](https://lib.mceliece.org/), [API](https://lib.mceliece.org/api.html), [download e changelog](https://lib.mceliece.org/download.html), [pubblico dominio](https://lib.mceliece.org/license.html)
+- Open Quantum Safe: [stato di Classic McEliece in liboqs](https://github.com/open-quantum-safe/liboqs/blob/main/docs/algorithms/kem/classic_mceliece.md) e [decisione TSC del 20 ottobre 2026](https://github.com/open-quantum-safe/tsc/blob/main/meetings/2026-10-20/minutes.md)
 - NTRU Prime: [ntruprime.cr.yp.to](https://ntruprime.cr.yp.to)
 - RFC 7748 (X25519/X448), RFC 8439 (ChaCha20-Poly1305), RFC 9941 (sntrup761 in SSH): [rfc-editor.org](https://www.rfc-editor.org)
 - Open Quantum Safe (liboqs): [openquantumsafe.org](https://openquantumsafe.org)
