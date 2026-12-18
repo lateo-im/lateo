@@ -1324,8 +1324,7 @@ CI.
 - **Initiator binding and v1:** in v2 the responder authenticates initiator
   identity and baseline through `link_A_v2`/`bundle_header_A_v2`/`ika` in
   `transcript_v2`; the v1 handshake has the same gap, v1 stays frozen, and the
-  v1 correction is a separate follow-up on the canonical repository (issue to
-  be opened and linked).
+  v1 correction is tracked separately in `lateo-im/lateo#5`.
 - **Q1 remains deferred:** no retransmission contract; permanent loss of a
   boundary/prekey input is unrecoverable. With continued traffic it reaches
   `DESYNCHRONIZED` within `MAX_SKIP` messages or pending overflow, with explicit

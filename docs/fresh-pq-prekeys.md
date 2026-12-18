@@ -1394,8 +1394,7 @@ stato verificato nei documenti e nella CI documentale POC.
 - **Binding dell'iniziatore e v1:** in v2 il responder autentica identità e
   baseline dell'iniziatore tramite `link_A_v2`/`bundle_header_A_v2`/`ika` nel
   `transcript_v2`; l'handshake v1 presenta la stessa lacuna, v1 resta congelato
-  e la correzione v1 è un follow-up separato sul repository canonico (issue da
-  aprire e collegare).
+  e la correzione v1 è tracciata separatamente in `lateo-im/lateo#5`.
 - **Q1 resta rinviato:** nessun contratto di ritrasmissione; la perdita
   permanente di un confine/input di prekey resta irrecuperabile: con traffico
   continuo porta a `DESYNCHRONIZED` entro `MAX_SKIP` messaggi o a overflow del
