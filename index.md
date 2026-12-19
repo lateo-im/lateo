@@ -17,6 +17,7 @@ selezionabili per conversazione. Progetto sperimentale, aperto e documentato pub
 | Threat Model | [leggi](docs/threat-model.md) | [read](docs/threat-model.en.md) |
 | Rationale crittografico / Cryptographic Rationale | [leggi](docs/rationale-crittografico.md) | [read](docs/rationale.en.md) |
 | Protocollo (bozza) / Protocol (draft) | [leggi](docs/protocollo.md) | [read](docs/protocol.en.md) |
+| Prekey PQ fresche e rotazione (proposta aperta) / Fresh PQ prekeys and rotation (open proposal) | [leggi](docs/fresh-pq-prekeys.md) | [read](docs/fresh-pq-prekeys.en.md) |
 
 Ogni documento si apre con una parte divulgativa per utenti non tecnici, seguita dai
 particolari tecnici.
